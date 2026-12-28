@@ -1,0 +1,15 @@
+# Tools, results and tests' working folders
+.deps/
+build/
+__pycache__/
+*.msix
+# Private: the signing key
+signing/
+# Rokori's own files never belong here
+input/
+*.apk
+libroblox.so
+# Reports and notes
+report*.txt
+*.log
+HANDOFF.md
