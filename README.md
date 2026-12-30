@@ -3,11 +3,20 @@
 An experiment that runs Rokori on an Xbox Series X in **Developer Mode**. It is an Xbox app (UWP) with its own small Android layer, and it runs
 Rokori's real Android engine (app version 2.742.1059) inside that. It is not made or supported by Rokori.
 
+**Optimized for the Xbox Series X and tested on a real one.** Not tested on the Xbox Series S.
+
+| Console | State |
+|---|---|
+| Xbox Series X | Tested. Games ran at 57 to 60 FPS nearly all the time (report of 1.0.5) |
+| Xbox Series S | Not tested. It may not work, or run slower |
+
+What was done for speed: drawing straight on DirectX 12 on a thread of its own, saved shaders, textures in a format the Xbox graphics chip reads directly, even frame pacing at 60 FPS, all processor cores the Xbox gives to a game, and quick memory handling when a game is left.
+
 Neither Rokori's app nor its engine is in this project or its package. The Xbox app downloads the official app from Rokori the first time you start it.
 
 ## What works
 
-"Test machine" means Wine on Ubuntu, with the real engine and Rokori's real servers. "Xbox" means seen on a real Xbox Series X, from its report file or by the player. Version 1.0.6 itself has not been run on an Xbox yet; 1.0.5 has.
+"Test machine" means Wine on Ubuntu, with the real engine and Rokori's real servers. "Xbox" means seen on a real Xbox Series X, from its report file or by the player. The figures come from versions up to 1.0.5.
 
 | Part | State |
 |---|---|
@@ -16,11 +25,11 @@ Neither Rokori's app nor its engine is in this project or its package. The Xbox 
 | Quick Sign-in | Cannot work: Rokori's own server answers 404 |
 | Staying signed in | Works on the Xbox (report of 0.9.4) |
 | Joining and leaving games | Work on the Xbox. Leaving held the picture for 4 seconds in 1.0.4 and for 0.7 to 1 second in 1.0.5 (2.8 when the next game is started at once) |
-| Controller | Buttons, sticks and triggers sent as Rokori's own app does; left stick tested on the test machine |
+| Controller | Works on the Xbox, with a setup screen for stick drift, dead zones and buttons |
 | Keyboard and mouse | Signing in with them works on the test machine; not yet tried on the Xbox |
 | Game sound, microphone | Work on the test machine; the microphone opens in a game on the Xbox |
 | Voice chat | Works on the Xbox, in several games in a row and for 52 minutes in one (reports of 0.9.8 and 1.0.4) |
-| Menu after the avatar shop | Rokori's own menu scripts keep a processor core busy once the shop or avatar editor has been open: 38 to 46 FPS (report of 1.0.5). 1.0.6 starts the menu again when you come back to Home, about a second; tested on the test machine, not yet on the Xbox. In the shop itself it stays at about 45 FPS |
+| Menu after the avatar shop | Rokori's own menu scripts keep a processor core busy once the shop or avatar editor has been open: 38 to 46 FPS (report of 1.0.5). 1.0.6 starts the menu again when you come back to Home, about a second; tested on the test machine, not yet confirmed on the Xbox. In the shop itself it stays at about 45 FPS |
 | Smoothness | On the Xbox, 1.0.4 ran a big game at 55.5 FPS on average for 52 minutes (43 to 60) and a small one at 60. There are still single long frames |
 
 **Known problems:** blurry menu pictures (caused by one of Rokori's live settings); security pages other than the robot test may not work.
