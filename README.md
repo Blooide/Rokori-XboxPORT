@@ -29,7 +29,7 @@ Neither Rokori's app nor its engine is in this project or its package. The Xbox 
 | Keyboard and mouse | Signing in with them works on the test machine; not yet tried on the Xbox |
 | Game sound, microphone | Work on the test machine; the microphone opens in a game on the Xbox |
 | Voice chat | Works on the Xbox, in several games in a row and for 52 minutes in one (reports of 0.9.8 and 1.0.4) |
-| Menu after the avatar shop | Rokori's own menu scripts keep a processor core busy once the shop or avatar editor has been open: 38 to 46 FPS (report of 1.0.5). 1.0.6 starts the menu again when you come back to Home, about a second; the frame rate after that has not been measured on the Xbox yet. In the shop itself it stays at about 45 FPS |
+| Menu after the avatar shop | Fixed in 1.0.6, confirmed on the Xbox by the player. Rokori's own menu scripts keep a processor core busy once the shop or avatar editor has been open, which held the menu at 38 to 46 FPS. The menu now starts again when you come back to Home, about a second. Inside the shop it was about 45 FPS in 1.0.5 |
 | Smoothness | On the Xbox, 1.0.4 ran a big game at 55.5 FPS on average for 52 minutes (43 to 60) and a small one at 60. There are still single long frames |
 
 **Known problems:** blurry menu pictures (caused by one of Rokori's live settings); security pages other than the robot test may not work.
