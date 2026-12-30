@@ -16,7 +16,7 @@ Neither Rokori's app nor its engine is in this project or its package. The Xbox 
 
 ## What works
 
-"Test machine" means Wine on Ubuntu, with the real engine and Rokori's real servers. "Xbox" means seen on a real Xbox Series X, from its report file or by the player. Version 1.0.6 has been run on one; the figures were measured with versions up to 1.0.5.
+"Test machine" means Wine on Ubuntu, with the real engine and Rokori's real servers. "Xbox" means seen on a real Xbox Series X, from its report file or by the player. Figures name the version they were measured with.
 
 | Part | State |
 |---|---|
@@ -24,13 +24,13 @@ Neither Rokori's app nor its engine is in this project or its package. The Xbox 
 | Signing in with a password | Works on the Xbox. Rokori's robot test is shown as a QR code to pass on a phone |
 | Quick Sign-in | Cannot work: Rokori's own server answers 404 |
 | Staying signed in | Works on the Xbox (report of 0.9.4) |
-| Joining and leaving games | Work on the Xbox. Leaving held the picture for 4 seconds in 1.0.4 and for 0.7 to 1 second in 1.0.5 (2.8 when the next game is started at once) |
+| Joining and leaving games | Work on the Xbox. Leaving holds the picture for 0.7 to 2.8 seconds (1.0.5 and 1.0.6); it was 4 in 1.0.4 |
 | Controller | Works on the Xbox, with a setup screen for stick drift, dead zones and buttons |
 | Keyboard and mouse | Signing in with them works on the test machine; not yet tried on the Xbox |
 | Game sound, microphone | Work on the test machine; the microphone opens in a game on the Xbox |
 | Voice chat | Works on the Xbox, in several games in a row and for 52 minutes in one (reports of 0.9.8 and 1.0.4) |
 | Menu after the avatar shop | Fixed in 1.0.6, confirmed on the Xbox by the player. Rokori's own menu scripts keep a processor core busy once the shop or avatar editor has been open, which held the menu at 38 to 46 FPS. The menu now starts again when you come back to Home, about a second. Inside the shop it was about 45 FPS in 1.0.5 |
-| Smoothness | Stable 60 FPS on the Xbox Series X, as the player reports for 1.0.6. Measured with 1.0.5 in three games, once loaded: 25 of 27 readings at 59 or 60 FPS, the other two at 56 and 57. It is lower while a game loads, and one very big game averaged 55.5 FPS over 52 minutes in 1.0.4 |
+| Smoothness | Stable 60 FPS on the Xbox Series X. Measured with 1.0.6 in one game, once loaded: 12 of 13 readings at 59 or 60 FPS, the other at 58. With 1.0.5 in three games: 25 of 27 at 59 or 60, the others at 56 and 57. It is lower while a game loads, and one very big game averaged 55.5 FPS over 52 minutes in 1.0.4; that one has not been measured again since |
 
 **Known problems:** blurry menu pictures (caused by one of Rokori's live settings); security pages other than the robot test may not work.
 
