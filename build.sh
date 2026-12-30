@@ -40,20 +40,21 @@ L=$DEPS/microsoft.windows.sdk.cpp.x64/c
 VC=$DEPS/visualcpptools.community.vs2017layout/lib/native
 python3 tools/make_vfs.py "$OUT/vfs.yaml" "$I/shared" "$I/um" "$I/winrt" "$I/ucrt" "$I/cppwinrt"
 
+python3 tools/gen_d3d11.py "$I" "$OUT/d3d11_empty.inc"
 python3 tools/gen_gl.py "$DEPS/angle/include" "$DEPS/angle/bin/libGLESv2.dll" "$(command -v llvm-readobj)" "$OUT/gl_table.inc"
-for src in shell/gles_test.cpp shell/main.cpp shell/engine_test.cpp loader/elf_loader.cpp android/kernel.cpp android/gl.cpp android/apk.cpp android/audio.cpp android/page.cpp android/pad.cpp android/blob.cpp third_party/qrcodegen/qrcodegen.cpp; do
+for src in shell/gles_test.cpp shell/main.cpp shell/engine_test.cpp shell/versions.cpp loader/elf_loader.cpp android/kernel.cpp android/gl.cpp android/direct12.cpp android/apk.cpp android/audio.cpp android/page.cpp android/pad.cpp android/keys.cpp android/cores.cpp android/blob.cpp third_party/qrcodegen/qrcodegen.cpp; do
 clang-cl --target=x86_64-pc-windows-msvc -fms-compatibility-version=19.40 /nologo /c /O2 /MT /EHsc /std:c++20 /W3 -ferror-limit=200 /D_USE_STD_VECTOR_ALGORITHMS=0 \
   /DUNICODE /D_UNICODE /DNOMINMAX /FIvc_compat.h /Ishell /Ibuild "/I$DEPS/angle/include" /DWINAPI_FAMILY=WINAPI_FAMILY_APP /D_WIN32_WINNT=0x0A00 \
   /imsvc "$DEPS/stl/stl/inc" /imsvc "$VC/include" /imsvc "$I/ucrt" /imsvc "$I/shared" /imsvc "$I/um" /imsvc "$I/winrt" /imsvc "$I/cppwinrt" \
   -Xclang -ivfsoverlay -Xclang "$OUT/vfs.yaml" "/Fo$OUT/$(basename "$src" .cpp).obj" "$src" &
 done; for j in $(jobs -p); do wait "$j"; done
-OBJS=("$OUT/gles_test.obj" "$OUT/main.obj" "$OUT/engine_test.obj" "$OUT/elf_loader.obj" "$OUT/kernel.obj" "$OUT/gl.obj" "$OUT/apk.obj" "$OUT/audio.obj" "$OUT/page.obj" "$OUT/pad.obj" "$OUT/blob.obj" "$OUT/qrcodegen.obj")
+OBJS=("$OUT/gles_test.obj" "$OUT/main.obj" "$OUT/engine_test.obj" "$OUT/versions.obj" "$OUT/elf_loader.obj" "$OUT/kernel.obj" "$OUT/gl.obj" "$OUT/direct12.obj" "$OUT/apk.obj" "$OUT/audio.obj" "$OUT/page.obj" "$OUT/pad.obj" "$OUT/keys.obj" "$OUT/cores.obj" "$OUT/blob.obj" "$OUT/qrcodegen.obj")
 
 # kernel32.lib is excluded on purpose: only the UWP umbrella library is linked,
 # so a desktop-only API fails here instead of on the console.
 lld-link /nologo "/out:$OUT/layout/RokoriXbox.exe" /machine:x64 /subsystem:windows /appcontainer \
   /dynamicbase /nxcompat /highentropyva /nodefaultlib:kernel32.lib /nodefaultlib:oldnames.lib /nodefaultlib:uuid.lib "/map:$OUT/RokoriXbox.map" \
-  "/libpath:$VC/lib/x64" "/libpath:$L/ucrt/x64" "/libpath:$L/um/x64" "${OBJS[@]}" WindowsApp.lib d3d12.lib
+  "/libpath:$VC/lib/x64" "/libpath:$L/ucrt/x64" "/libpath:$L/um/x64" "${OBJS[@]}" WindowsApp.lib d3d12.lib dxgi.lib
 
 # The 2017 C++ library is only safe for functions whose interface never changed.
 # Fail if our own code starts calling anything else in it (std::mutex, for example).

@@ -1,6 +1,7 @@
 // The Windows side of the Android C library: answers the Linux system calls that android/guest sends out.
 // Calls that are not written return "not supported" and are logged once by number. None pretends to succeed.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -30,6 +31,7 @@ struct Config {
 bool start(Config const& c, const uint8_t* libc, size_t size, std::string& err);
 void* resolve(const char* name);             // an Android C library function, or nullptr
 void publish(elf::Image const* image, const char* name); // makes an image visible to dl_iterate_phdr and dlopen
+void* counted(const char* name, void* p);     // measuring builds: p behind a counter; otherwise p itself
 std::string where(uint64_t address);         // "libroblox.so+0x1234"
 // Claims thread slots early, while low ones are free, and reports crashes in Android code through the log.
 void prepare(void (*log)(std::string const&));
@@ -41,6 +43,13 @@ extern bool (*secret_save)(int which, const std::string&); // stores one encrypt
 extern void (*on_keyboard)(bool wanted);     // the engine wants the on-screen keyboard shown or hidden
 extern volatile long long progress;          // shown in crash reports, e.g. the constructor being run
 extern void (*note)(int row, const char* text); // writes one fixed line of the report without locks or memory; may be null
+long long busiest_worker();                      // watch.h; see RX_BUSY in guest/rx.h
+extern std::atomic<int> leaving;                 // 1: asked for; 2: done, settings written; 3: done, nothing was written
+int leave_game(int ms);                       // leaves the running game as the player would, so that Rokori writes its settings, and waits. 1: no answer in time; else see above
+extern std::atomic<unsigned long> engine_thread, drawing_thread; extern std::atomic<unsigned> frame_blocks; extern std::atomic<unsigned long long> frames_begun; // set by gl.cpp: who draws for the engine, who for us, and one more after each part of the report
+extern long long voice_patience;              // ns until an unanswered voice connection counts as failed (links.h); tests make it short
+struct Waits { long long was; Waits(); ~Waits(); }; // while it lives, this Android thread counts as waiting for the drawing thread
+void watch();                                 // starts looking where the engine's time goes, once
 void dump_threads();                          // logs where every Android thread is
 void on_missing(const char* name);           // logs, then ends the thread with code 42
 // Runs fn on a new thread with a committed stack and Android's thread register. Returns its exit code.

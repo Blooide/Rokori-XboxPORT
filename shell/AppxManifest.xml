@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" IgnorableNamespaces="uap rescap">
-  <Identity Name="RokoriXbox.Prototype" Publisher="CN=RokoriXboxDev" Version="0.9.1.0" ProcessorArchitecture="x64"/>
+  <Identity Name="RokoriXbox.Prototype" Publisher="CN=RokoriXboxDev" Version="1.0.6.0" ProcessorArchitecture="x64"/>
   <Properties>
     <DisplayName>Rokori-Xbox Prototype</DisplayName>
     <PublisherDisplayName>Private experiment</PublisherDisplayName>

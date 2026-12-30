@@ -1,5 +1,6 @@
 #include "audio.h"
 #include <windows.h>
+#include <string>
 #include <audioclient.h>
 #include <mmreg.h>
 #include <ksmedia.h>
@@ -39,6 +40,7 @@ float take(const BYTE*& p, Sample k) {
     if (k == F32) { float v; memcpy(&v, p, 4); p += 4; return v; } if (k == S16) { short s; memcpy(&s, p, 2); p += 2; return s / 32768.0f; }
     int s = 0; if (k == S24) { memcpy(reinterpret_cast<BYTE*>(&s) + 1, p, 3); p += 3; } else { memcpy(&s, p, 4); p += 4; } return float(s / 2147483648.0);
 }
+std::string g_note; // why a microphone stopped, until it is logged
 void com() { static thread_local bool done; if (!done) { done = true; CoInitializeEx(nullptr, COINIT_MULTITHREADED); } }
 void tell(void (*log)(const char*), const char* what, long hr) { char b[120]; snprintf(b, sizeof b, "sound: %s, 0x%08lx", what, (unsigned long)hr); log(b); }
 long long open(bool mic, rx_audio* info, void (*log)(const char*)) {
@@ -69,18 +71,19 @@ long long write_out(Stream& s, const float* in, UINT32 n) {
     if (FAILED(s.render->ReleaseBuffer(n, 0))) { s.lost = true; return -1; } if (!s.started) { s.started = true; if (FAILED(s.client->Start())) { s.lost = true; return -1; } } return n;
 }
 long long read_in(Stream& s, short* out, size_t frames) {
-    Lock l(s.lock); UINT32 next = 0; HRESULT hr = s.lost ? E_FAIL : S_OK; const double stepBy = double(s.rate) / s.want;
+    Lock l(s.lock); UINT32 next = 0; HRESULT hr = s.lost ? E_FAIL : S_OK; if (rx::lose_microphone) { rx::lose_microphone = false; hr = AUDCLNT_E_DEVICE_INVALIDATED; } const double stepBy = double(s.rate) / s.want;
     while (SUCCEEDED(hr) && SUCCEEDED(hr = s.capture->GetNextPacketSize(&next)) && next) {
         BYTE* d = nullptr; UINT32 n = 0; DWORD fl = 0; if (FAILED(hr = s.capture->GetBuffer(&d, &n, &fl, nullptr, nullptr))) break; const BYTE* p = d;
         for (UINT32 i = 0; i < n; ++i) { float v = 0; for (UINT32 c = 0; c < s.channels; ++c) v += take(p, s.sample); v = fl & AUDCLNT_BUFFERFLAGS_SILENT ? 0 : v / s.channels;
             for (; s.phase < 1; s.phase += stepBy) s.fifo.push_back(short((std::min)(1.0, (std::max)(-1.0, s.last + (v - s.last) * s.phase)) * 32767)); s.phase -= 1; s.last = v; }
         hr = s.capture->ReleaseBuffer(n);
     }
-    if (FAILED(hr)) { s.lost = true; return -1; } const size_t most = s.want / 2; // half a second; older sound is of no use to a conversation
+    if (FAILED(hr)) { if (!s.lost) { char b[80]; snprintf(b, sizeof b, "sound: the microphone stopped, 0x%08lx", (unsigned long)hr); g_note = b; } s.lost = true; return -1; } const size_t most = s.want / 2; // half a second; older sound is of no use to a conversation
     if (s.fifo.size() > most) { s.dropped += (long long)(s.fifo.size() - most); s.fifo.erase(s.fifo.begin(), s.fifo.end() - (std::ptrdiff_t)most); }
     const size_t k = (std::min)(frames, s.fifo.size()); memcpy(out, s.fifo.data(), k * 2); s.fifo.erase(s.fifo.begin(), s.fifo.begin() + (std::ptrdiff_t)k); return (long long)k;
 }
 }
+volatile bool rx::lose_microphone;
 long long rx::audio_call(long long op, long long a, long long b, long long c, void (*log)(const char*)) {
     if (op == RXA_OPEN_OUT || op == RXA_OPEN_IN) return open(op == RXA_OPEN_IN, reinterpret_cast<rx_audio*>(a), log);
     if (op == RXA_HAS_OUT) { static int known = -1; Lock l(*[] { static SRWLOCK m = SRWLOCK_INIT; return &m; }()); if (known < 0) { com(); long hr = 0; IAudioClient* p = activate_audio ? activate_audio(false, hr) : nullptr; known = p != nullptr; if (p) p->Release(); else tell(log, "no output device", hr); } return known; }
@@ -90,7 +93,7 @@ long long rx::audio_call(long long op, long long a, long long b, long long c, vo
     switch (op) {
         case RXA_WAIT: return s->render ? wait_out(*s) : -1;
         case RXA_WRITE: return s->render ? write_out(*s, reinterpret_cast<const float*>(b), UINT32(c)) : -1;
-        case RXA_READ: return s->capture ? read_in(*s, reinterpret_cast<short*>(b), size_t(c)) : -1;
+        case RXA_READ: { if (!s->capture) return -1; const long long n = read_in(*s, reinterpret_cast<short*>(b), size_t(c)); if (n < 0) { Lock l(g_lock); if (!g_note.empty()) { log(g_note.c_str()); g_note.clear(); } } return n; }
         case RXA_DROPPED: return s->dropped;
         case RXA_CLOSE: { Lock l(g_lock); g_streams.erase(a); return 0; }
     }

@@ -40,10 +40,10 @@ find src/math/x86_64 -name '*.c' >> "$W/c.txt"
 S="src/string/x86_64/memmove.s src/string/x86_64/memcpy.s src/string/x86_64/memset.s src/signal/x86_64/sigsetjmp.s src/setjmp/x86_64/longjmp.s src/setjmp/x86_64/setjmp.s src/fenv/x86_64/fenv.s $(find src/math/x86_64 -name '*.s')"
 # An assembly or arch-specific file replaces the generic one of the same name.
 for f in $S $(find src/math/x86_64 -name '*.c'); do d=$(dirname "$(dirname "$f")"); b=$(basename "${f%.*}"); echo "$d/$b.c"; done > "$W/skip.txt"
-echo src/time/clock_gettime.c >> "$W/skip.txt"; S=$(printf '%s\n' $S | grep -vE '/mem(move|cpy|set)\.s$') # ours: android/guest/memory.c and clock.c
+printf '%s\n' src/time/clock_gettime.c src/string/{memcmp,strlen,memchr,strchrnul,strcmp,strncmp}.c src/math/{floorf,ceilf,round}.c >> "$W/skip.txt"; S=$(printf '%s\n' $S | grep -vE '/mem(move|cpy|set)\.s$') # ours: android/guest/memory.c, clock.c and strings.c
 grep -vxFf "$W/skip.txt" "$W/c.txt" > "$W/use.txt" || true
 export W; one() { local f=$1; shift; clang "$@" -c "$f" -o "$W/obj/$(echo "${f#/}" | tr / _).o"; }; export -f one
-{ cat "$W/use.txt"; printf '%s\n' $S "$W/pthread_create.c" "$W/vfprintf.c" "$W/vfscanf.c" "$ROOT/android/guest/bionic.c" "$ROOT/android/guest/ndk.c" "$ROOT/android/guest/memory.c" "$ROOT/android/guest/clock.c"; } | xargs -P "$(nproc)" -I{} bash -c 'one "$@"' _ {} "${FLAGS[@]}"
+{ cat "$W/use.txt"; printf '%s\n' $S "$W/pthread_create.c" "$W/vfprintf.c" "$W/vfscanf.c" "$ROOT/android/guest/bionic.c" "$ROOT/android/guest/ndk.c" "$ROOT/android/guest/memory.c" "$ROOT/android/guest/clock.c" "$ROOT/android/guest/strings.c"; } | xargs -P "$(nproc)" -I{} bash -c 'one "$@"' _ {} "${FLAGS[@]}"
 # Only what the engine asks for is exported, plus our own entry points.
 { echo '{ global: rx_*; bx_*;'; sed 's/$/;/' "$ROOT/docs/engine-imports.txt"; echo 'malloc; free; calloc; realloc; memalign; __errno_location; aligned_alloc; posix_memalign; bcmp; catopen; catgets; catclose; getifaddrs; freeifaddrs; isalnum; isalpha; isdigit; isxdigit; isupper; islower; ispunct; toupper; isdigit_l; isxdigit_l; islower_l; isupper_l; strtod_l; strtof_l; strdup; setenv; unsetenv; usleep; send; recv; htonl; htons; ntohl; ntohs; local: *; };'; } > "$W/exports.map"
 clang --target=x86_64-linux-musl -fuse-ld=lld -shared -nostdlib -Wl,-Bsymbolic,--gc-sections,--no-undefined,-z,max-page-size=16384,--version-script="$W/exports.map",--undefined-version,-soname,rxlibc.so -o "$OUT" "$W"/obj/*.o

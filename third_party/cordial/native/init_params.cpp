@@ -24,6 +24,7 @@
 // mobile client anyway. Whatever carries "there is a keyboard and a mouse here",
 // it is not this object. See docs/analysis/platform-identity.md.
 
+#include <sys/sysinfo.h>
 #include <jnivm.h>
 
 #include "insets.h"
@@ -43,6 +44,7 @@
 // Defined in android_classes.cpp. Both game-loaded callbacks feed one counter
 // so the join watchdog does not have to know which of them a given build calls.
 extern "C" void cordial_note_game_loaded(long long place_id);
+extern "C" void rxj_page(const char* name); // Rokori-Xbox, android/java/start.cpp
 extern "C" void cordial_note_experience_start(void);
 extern "C" void cordial_note_home_ready(void);
 extern "C" void cordial_note_flags_failed(void);
@@ -1299,7 +1301,7 @@ public:
                 buf ? static_cast<long long>(buf->capacity) : -1LL);
     }
     static void onAppReady(ENV*, Object*, std::shared_ptr<String> s) {
-        fprintf(stderr, "[roblox] app ready: %s\n", s ? s->c_str() : "");
+        fprintf(stderr, "[roblox] app ready: %s\n", s ? s->c_str() : ""); rxj_page(s ? s->c_str() : ""); // Rokori-Xbox: android/java/menu.h
         if (s && std::string(s->c_str()) == "Home") cordial_note_home_ready();
     }
 
@@ -1326,7 +1328,7 @@ public:
     // question, only an announcement, and the honest response to an
     // announcement is to have received it.
     static void onExperienceStart(ENV*, Object*) {
-        fprintf(stderr, "[roblox] experience start\n");
+        fprintf(stderr, "[roblox] experience start\n"); rxj_page(nullptr);
         cordial_note_experience_start();
     }
     static void onGameLoaded(ENV*, Object*, jlong place_id) {
@@ -1609,6 +1611,7 @@ public:
         p->appVersion = S("");
         p->country = S("US");
         p->deviceName = S("Cordial");
+        { struct sysinfo si {}; if (!sysinfo(&si) && si.totalram) p->deviceTotalMemoryMB = jint((unsigned long long)si.totalram * (si.mem_unit ? si.mem_unit : 1) >> 20); } // Rokori-Xbox: what there is, not a fixed 8192
         p->deviceSku = S("cordial");
         p->manufacturer = S("Cordial");
         p->socModel = S("cordial");

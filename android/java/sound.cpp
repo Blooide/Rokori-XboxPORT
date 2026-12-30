@@ -36,20 +36,25 @@ class Output {
 public:
     using Fill = std::function<void(float*, uint32_t)>;
     bool open(Fill f) {
-        close(); rx_audio a{}; long id = host(RXA_OPEN_OUT, (long)&a); if (id < 0) return false; rate = a.rate; burst = a.burst; id_ = id; quit_ = false; fill_ = std::move(f);
-        LOGI("output open: %d Hz, %d channels on the device", a.device_rate, a.device_channels); thread_ = std::thread([this] { run(); }); return true;
+        close(); fill_ = std::move(f); static std::mutex m; std::lock_guard<std::mutex> l(m); static rx_audio known{};
+        if (!known.rate) { rx_audio a{}; long id = host(RXA_OPEN_OUT, (long)&a); if (id < 0) return false; host(RXA_CLOSE, id); known = a; LOGI("the output: %d Hz, %d channels on the device", a.device_rate, a.device_channels); }
+        rate = known.rate; burst = known.burst; return true;
     }
+    // The device itself is opened only when sound is to come, and by the thread that plays it. The engine opens a stream every few seconds just to see what
+    // the output is like and closes it again; with the device that took 40 ms each time, on a thread that had better things to do.
+    void start() { if (thread_.joinable()) return; quit_ = false; thread_ = std::thread([this] { run(); }); }
     void close() { quit_ = true; if (thread_.joinable()) { if (thread_.get_id() == std::this_thread::get_id()) thread_.detach(); else thread_.join(); } if (id_ >= 0) host(RXA_CLOSE, id_); id_ = -1; }
     ~Output() { close(); }
     uint32_t rate = 0, burst = 0;
 private:
     void run() {
-        pthread_setname_np(pthread_self(), "sound out"); setpriority(PRIO_PROCESS, 0, -19); std::vector<float> b(size_t(burst) * 2); int away = 0;
+        pthread_setname_np(pthread_self(), "sound out"); setpriority(PRIO_PROCESS, 0, -19); std::vector<float> b(size_t(burst) * 2); int away = 98;
+        { rx_audio a{}; long id = host(RXA_OPEN_OUT, (long)&a); if (id >= 0 && uint32_t(a.rate) != rate) { host(RXA_CLOSE, id); id = -1; } if (id >= 0) { id_ = id; away = 0; LOGI("output open"); } else LOGI("output not there yet"); }
         while (!quit_) {
             long n = host(RXA_WAIT, id_); if (n >= 0) { for (away = 0; n >= long(burst) && !quit_; n -= burst) { fill_(b.data(), burst); if (host(RXA_WRITE, id_, (long)b.data(), burst) < 0) break; } continue; }
             fill_(b.data(), burst); usleep(10000); if (++away % 100) continue; // about once a second
             rx_audio a{}; long id = host(RXA_OPEN_OUT, (long)&a); if (id < 0) continue; if (uint32_t(a.rate) != rate) { host(RXA_CLOSE, id); continue; } // the engine was promised one rate
-            host(RXA_CLOSE, id_); id_ = id; LOGI("output is back");
+            if (id_ >= 0) host(RXA_CLOSE, id_); id_ = id; LOGI("output is back");
         }
     }
     long id_ = -1; std::atomic<bool> quit_{true}; std::thread thread_; Fill fill_;
@@ -66,7 +71,7 @@ public:
         }); return open_;
     }
     void close() override { running_ = false; out_.close(); open_ = false; }
-    bool is_open() const override { return open_; } void set_running(bool r) override { running_ = r; } bool is_running() const override { return running_; }
+    bool is_open() const override { return open_; } void set_running(bool r) override { running_ = r; if (r && open_) out_.start(); } bool is_running() const override { return running_; }
     uint32_t rate_hz() const override { return out_.rate; } uint32_t channels() const override { return 2; } uint32_t sample_bits() const override { return s16_ ? 16 : 32; } bool sample_is_float() const override { return !s16_; }
     uint32_t burst_frames() const override { return out_.burst; } uint64_t silence_cycles() const override { return silent_; }
 private:
@@ -98,22 +103,31 @@ void PlaybackStream::close() { impl_->active = false; impl_->out.close(); clear(
 bool PlaybackStream::enqueue(const void* p, uint32_t size, void* ctx) { std::lock_guard<std::mutex> l(impl_->m); if (!impl_->ch || impl_->q.size() >= impl_->max) return false; impl_->q.push_back({static_cast<const int16_t*>(p), size / 2 / impl_->ch, 0, ctx}); ++impl_->count; return true; }
 void PlaybackStream::clear() { std::lock_guard<std::mutex> l(impl_->m); impl_->q.clear(); impl_->count = 0; }
 void PlaybackStream::set_drain_callback(DrainCallback cb, void* user) { std::lock_guard<std::mutex> l(impl_->m); impl_->cb = cb; impl_->user = user; }
-void PlaybackStream::set_active(bool a) { impl_->active = a; } void PlaybackStream::set_volume_linear(float v) { impl_->volume = v; } void PlaybackStream::set_mute(bool m) { impl_->mute = m; }
+void PlaybackStream::set_active(bool a) { impl_->active = a; if (a && impl_->rate) impl_->out.start(); } void PlaybackStream::set_volume_linear(float v) { impl_->volume = v; } void PlaybackStream::set_mute(bool m) { impl_->mute = m; }
 PlaybackStream::QueueState PlaybackStream::state() const { std::lock_guard<std::mutex> l(impl_->m); return {uint32_t(impl_->q.size()), impl_->count}; }
 
 static std::atomic<uint32_t> g_capturing{0}; uint32_t active_capture_streams() { return g_capturing; }
-struct CaptureStream::Impl { std::mutex m; long id = -1; uint32_t ch = 1; bool failed = false; std::vector<int16_t> mono; };
+// A microphone that goes away for a moment (a headset that loses its connection) is opened again, as the output is. Until then there is silence, on time:
+// voice chat gives up on a microphone that says nothing at all.
+struct CaptureStream::Impl { std::mutex m; long id = -1; uint32_t ch = 1, rate = 0; bool open = false; std::vector<int16_t> mono; long long lost = 0, tried = 0, given = 0;
+    static long long now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000ll + t.tv_nsec / 1000000; }
+    long take(int16_t* d, uint32_t want) { // mono frames
+        if (id >= 0) { const long n = host(RXA_READ, id, (long)d, want); if (n >= 0) return n; host(RXA_CLOSE, id); id = -1; lost = tried = now(); given = 0; LOGI("microphone lost"); }
+        const long long t = now(); if (t - tried >= 1000) { tried = t; rx_audio a{}; a.rate = int(rate); id = host(RXA_OPEN_IN, (long)&a); if (id >= 0) { LOGI("microphone is back after %lld ms", t - lost); return 0; } }
+        const long long due = (t - lost) * rate / 1000 - given; const uint32_t n = due <= 0 ? 0 : due < want ? uint32_t(due) : want; memset(d, 0, size_t(n) * 2); given += n; return n;
+    }
+};
 CaptureStream::CaptureStream() : impl_(new Impl) {} CaptureStream::~CaptureStream() { close(); delete impl_; }
 bool CaptureStream::open(uint32_t rate, uint32_t ch, const std::string&) {
-    close(); std::lock_guard<std::mutex> l(impl_->m); if (!rate || !ch) return false; rx_audio a{}; a.rate = int(rate); impl_->id = host(RXA_OPEN_IN, (long)&a); impl_->ch = ch; impl_->failed = false; if (impl_->id < 0) return false;
+    close(); std::lock_guard<std::mutex> l(impl_->m); if (!rate || !ch) return false; rx_audio a{}; a.rate = int(rate); impl_->id = host(RXA_OPEN_IN, (long)&a); impl_->ch = ch; impl_->rate = rate; if (impl_->id < 0) return false; impl_->open = true;
     ++g_capturing; LOGI("microphone open: %d Hz, %d channels on the device", a.device_rate, a.device_channels); return true;
 }
-void CaptureStream::close() { std::lock_guard<std::mutex> l(impl_->m); if (impl_->id < 0) return; host(RXA_CLOSE, impl_->id); impl_->id = -1; --g_capturing; LOGI("microphone closed"); }
-bool CaptureStream::is_open() const { std::lock_guard<std::mutex> l(impl_->m); return impl_->id >= 0; } bool CaptureStream::failed() const { std::lock_guard<std::mutex> l(impl_->m); return impl_->failed; }
+void CaptureStream::close() { std::lock_guard<std::mutex> l(impl_->m); if (!impl_->open) return; impl_->open = false; if (impl_->id >= 0) host(RXA_CLOSE, impl_->id); impl_->id = -1; --g_capturing; LOGI("microphone closed"); }
+bool CaptureStream::is_open() const { std::lock_guard<std::mutex> l(impl_->m); return impl_->open; } bool CaptureStream::failed() const { return false; }
 uint32_t CaptureStream::read(void* dst, uint32_t size) {
-    std::lock_guard<std::mutex> l(impl_->m); if (impl_->id < 0 || impl_->failed) return 0; const uint32_t ch = impl_->ch, want = size / 2 / ch; auto* d = static_cast<int16_t*>(dst);
-    if (ch == 1) { long n = host(RXA_READ, impl_->id, (long)d, want); if (n < 0) impl_->failed = true; return n > 0 ? uint32_t(n) * 2 : 0; }
-    impl_->mono.resize(want); long n = host(RXA_READ, impl_->id, (long)impl_->mono.data(), want); if (n < 0) { impl_->failed = true; return 0; } for (long i = 0; i < n; ++i) for (uint32_t c = 0; c < ch; ++c) *d++ = impl_->mono[size_t(i)]; return uint32_t(n) * 2 * ch;
+    std::lock_guard<std::mutex> l(impl_->m); if (!impl_->open) return 0; const uint32_t ch = impl_->ch, want = size / 2 / ch; auto* d = static_cast<int16_t*>(dst);
+    if (ch == 1) { const long n = impl_->take(d, want); return n > 0 ? uint32_t(n) * 2 : 0; }
+    impl_->mono.resize(want); const long n = impl_->take(impl_->mono.data(), want); for (long i = 0; i < n; ++i) for (uint32_t c = 0; c < ch; ++c) *d++ = impl_->mono[size_t(i)]; return uint32_t(n) * 2 * ch;
 }
 uint64_t CaptureStream::dropped_bytes() const { std::lock_guard<std::mutex> l(impl_->m); long n = impl_->id < 0 ? 0 : host(RXA_DROPPED, impl_->id); return n > 0 ? uint64_t(n) * 2 * impl_->ch : 0; }
 
@@ -123,7 +137,7 @@ bool InputCallbackDriver::start(void* source, ReadCallback read, uint32_t frameB
     if (is_callback_thread()) return false; cancel(); join(); impl_->quit = false; impl_->running = true;
     impl_->t = std::thread([=, i = impl_.get()] {
         i->id = std::this_thread::get_id(); pthread_setname_np(pthread_self(), "sound in"); setpriority(PRIO_PROCESS, 0, -19); std::vector<uint8_t> b(size_t(frameBytes) * frames); size_t have = 0; bool stopped = false;
-        while (!i->quit) { uint32_t n = read(source, b.data() + have, uint32_t(b.size() - have)); have += n; if (have == b.size()) { have = 0; if (!cb(b.data(), frames, user)) { stopped = true; break; } } else if (!n) usleep(2000); }
+        while (!i->quit) { uint32_t n = read(source, b.data() + have, uint32_t(b.size() - have)); have += n; if (have == b.size()) { have = 0; if (!cb(b.data(), frames, user)) { stopped = true; break; } } else if (!n) usleep(5000); }
         i->running = false; if (exited) exited(stopped, user);
     }); return true;
 }

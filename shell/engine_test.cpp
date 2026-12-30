@@ -6,6 +6,7 @@
 #include <vector>
 #include "engine_test.h"
 #include "../android/kernel.h"
+#include "../android/cores.h"
 #include "../android/gl.h"
 #include "../android/apk.h"
 
@@ -78,7 +79,9 @@ void RunSelfTest(std::wstring const& dir, elf::ThreadRegister reg, void (*log)(s
 static int g_passed;
 static void FromAndroid(std::string const& s) { // the tests' many passes are counted, everything else is logged
     if (s.rfind("I/test: PASS", 0) == 0) { ++g_passed; return; }
-    if (g_say) g_say(L"[ANDROID] " + wide(s)); // null until the first test: a fault that early must not cause another
+    static const ULONGLONG from = GetTickCount64(); std::wstring w = wide(s); // with the time where it tells how long joining and leaving take
+    for (const char* t : {"[roblox] experience st", "[roblox] game loaded", "[roblox] lua app returned", "[roblox] app ready: Home", "the picture stood still", "I/start: leaving the game", "I/start: the menu's scripts"}) if (s.rfind(t, 0) == 0) { while (!w.empty() && w.back() == L'\n') w.pop_back(); w += L" [" + std::to_wstring((GetTickCount64() - from) / 1000) + L"." + std::to_wstring((GetTickCount64() - from) / 100 % 10) + L" s]"; break; }
+    if (g_say) g_say(L"[ANDROID] " + w); // null until the first test: a fault that early must not cause another
 }
 static bool g_started;
 void PrepareAndroid() { rx::prepare(FromAndroid); }
@@ -110,25 +113,25 @@ void RunSoundTest(std::wstring const& package, elf::ThreadRegister reg, void (*l
     const DWORD code = rx::run([&] { if (auto* j = JavaSide(package, reg)) { r = fn<int(SYSV*)(int)>(*j, "rxj_sound_test")(5); ran = true; } }); if (code || !ran) { log(L"[FAIL] Sound test stopped, code " + std::to_wstring(code)); return; }
     log(r & 1 ? L"[PASS] Sound goes out" : L"[FAIL] Sound does not go out"); log(r & 2 ? L"[PASS] The microphone delivers; its loudest level is in the line above" : L"[FAIL] The microphone does not deliver (none connected, or not allowed)"); if (r & 4) log(L"[FAIL] Queued sound, which voice chat uses, does not play");
 }
-static const char kKnownApk[] = "47835faf6a6ead662b6762e85cbe2af82b1b07ed29d8218c78799ec27f512359"; // Rokori 2.742.1059, whose signature was checked
+void RunPadProbe(std::wstring const& package, elf::ThreadRegister reg, void (*log)(std::wstring const&), rx_seen* seen) {
+    if (!g_started) { log(L"[FAIL] The Android library is not running"); return; } const DWORD code = rx::run([&] { if (auto* j = JavaSide(package, reg)) fn<void(SYSV*)(rx_seen*)>(*j, "rxj_pad_probe")(seen); }); if (code) log(L"[FAIL] Controller setup: the Android side stopped, code " + std::to_wstring(code));
+}
 static void* FindAny(const char* n) { void* p = rx::resolve(n); return p ? p : rxgl::resolve(n); }
-static void (*g_firstFrame)();
+static void (*g_firstFrame)(); static void (*g_steady)();
 static void Frame(unsigned long long n) {
     static ULONGLONG t0, worst, last; const auto now = GetTickCount64(); if (n == 1) { t0 = last = now; g_say(L"[PASS] Rokori drew its first frame"); if (g_firstFrame) g_firstFrame(); return; }
-    worst = (std::max)(worst, now - last); last = now; if (n == 300 || n % 3600 == 0) { g_say(L"[INFO] " + std::to_wstring(n) + L" frames, " + std::to_wstring(1000 * (n - 1) / (std::max)(1ull, now - t0)) + L" FPS on average, slowest lately " + std::to_wstring(worst) + L" ms"); worst = 0; }
+    (void)worst; last = now; if (n == 300 && g_steady) g_steady(); if (n == 300 || n % 3600 == 0) g_say(L"[INFO] " + std::to_wstring(n) + L" frames in " + std::to_wstring((now - t0) / 1000) + L" seconds since the start, menus and loading included");
 }
 bool RunRokori(RokoriHost const& h, elf::ThreadRegister reg, void (*log)(std::wstring const&)) {
     static bool used; if (used) { log(L"[INFO] Close the app and open it again to restart Rokori"); return false; }
     if (!g_started) { log(L"[FAIL] The Android library is not running"); return false; }
-    used = true; g_firstFrame = h.firstFrame; bool ok = false; const auto apkPath = h.localDir + L"\\Rokori.apk";
-    log(L"[INFO] Checking Rokori's app file"); const auto sum = apk::sha256(apkPath);
-    if (sum != kKnownApk) { log(L"[FAIL] Rokori.apk is not the version this app was made for (it may have been updated): " + wide(sum)); return false; }
-    CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { // tells a hang from a crash
+    used = true; g_firstFrame = h.firstFrame; g_steady = h.steady; bool ok = false; const auto apkPath = h.apk;
+    log(L"[INFO] " + wide(rx::use_all_cores()));    CloseHandle(CreateThread(nullptr, 0, [](void*) -> DWORD { // tells a hang from a crash
         long long last = -1; for (int same = 0; rx::progress < 200000;) { Sleep(1000); const long long p = rx::progress; same = p >= 0 && p == last ? same + 1 : 0; last = p; if (same == 10) { g_say(L"[INFO] No progress for 10 seconds at step " + std::to_wstring(p)); rx::dump_threads(); } } return 0; }, nullptr, 0, nullptr));
     DWORD code = rx::run([&] {
-        std::string e; log(L"[INFO] Unpacking Rokori's files (only the first time)"); CreateDirectoryW((h.localDir + L"\\android\\data").c_str(), nullptr);
+        std::string e; log(L"[INFO] Unpacking Rokori's files (only what is new)"); CreateDirectoryW((h.localDir + L"\\android\\data").c_str(), nullptr);
         if (!apk::unpack_assets(apkPath, h.localDir + L"\\android\\data\\assets", FromAndroid, e)) { log(L"[FAIL] Files: " + wide(e)); return; }
-        rxgl::Config g; g.angle = LoadPackagedLibrary(L"libGLESv2.dll", 0); g.window = h.window; g.width = h.width; g.height = h.height; g.on_window_thread = h.onWindowThread; g.log = FromAndroid; g.frame = Frame;
+        rxgl::Config g; g.angle = LoadPackagedLibrary(L"libGLESv2.dll", 0); g.window = h.window; g.width = h.width; g.height = h.height; g.refreshes = h.refreshes; g.trial = h.trial; if (h.oldWay) g.direct12 = 0; g.on_window_thread = h.onWindowThread; g.log = FromAndroid; g.frame = Frame;
         if (!rxgl::start(g, e)) { log(L"[FAIL] Graphics: " + wide(e)); return; }
         std::vector<uint8_t> d; if (!apk::read(apkPath, "lib/x86_64/libroblox.so", d, e)) { log(L"[FAIL] Engine: " + wide(e)); return; }
         auto& eng = *new elf::Image; auto r = eng.load(d.data(), d.size(), FindAny, rx::on_missing, reg); d = {}; if (!r.ok) { log(L"[FAIL] Engine load: " + wide(r.error)); return; }
@@ -136,7 +139,7 @@ bool RunRokori(RokoriHost const& h, elf::ThreadRegister reg, void (*log)(std::ws
         const size_t total = eng.initializer_count(); log(L"[INFO] Running " + std::to_wstring(total) + L" start-up routines, engine at " + std::to_wstring(uint64_t(eng.base())));
         for (size_t i = 0; i < total; ++i) { rx::progress = i; if (rx::note) { char b[80]; snprintf(b, sizeof b, "[INFO] Last start-up routine begun: %zu of %zu", i, total); rx::note(0, b); } eng.run_initializer(i); } log(L"[PASS] Engine start-up routines all ran");
         rx::progress = 100000; auto* side = JavaSide(h.packageDir, reg); if (!side) return; auto& java = *side; const int jv = fn<int(SYSV*)()>(java, "rxj_load")(); if (jv <= 0) { log(L"[FAIL] JNI_OnLoad " + std::to_wstring(jv)); return; } log(L"[PASS] The engine accepted the Java side");
-        h.handOver(); ok = true; rx::progress = 200000; fn<int(SYSV*)(int, int, const char*)>(java, "rxj_run")(h.width, h.height, "2.742.0.1059");
+        h.handOver(); ok = true; rx::progress = 200000; fn<int(SYSV*)(int, int, const char*)>(java, "rxj_run")(h.width, h.height, h.version.c_str());
     }, 8 << 20);
     if (!ok && !code) log(L"[FAIL] Rokori stopped at step " + std::to_wstring(rx::progress));
     if (code) log(L"[FAIL] Rokori ended early at step " + std::to_wstring(rx::progress) + L", code " + std::to_wstring(code)); return ok && !code;

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Builds the updater's test (after android/test.sh once) and runs it. Usage: tests/update.sh OLD.apk NEW.apk WORKDIR
+set -uo pipefail; cd "$(dirname "$0")/.."; DEPS=${DEPS:-$PWD/.deps}; export PATH=${LLVM_BIN:-/usr/lib/llvm-18/bin}:$PATH WINEDEBUG=-all
+KV=$(ls "$DEPS/microsoft.windows.sdk.cpp/c/Include" | tail -1); I=$DEPS/microsoft.windows.sdk.cpp/c/Include/$KV; L=$DEPS/microsoft.windows.sdk.cpp.x64/c; VC=$DEPS/visualcpptools.community.vs2017layout/lib/native; mkdir -p build/update
+for s in android/apk.cpp shell/versions.cpp tests/update_test.cpp; do clang-cl --target=x86_64-pc-windows-msvc -fms-compatibility-version=19.40 /nologo /c /O2 /MT /EHsc /std:c++20 /W3 /D_USE_STD_VECTOR_ALGORITHMS=0 /DUNICODE /D_UNICODE /DNOMINMAX /FIvc_compat.h /Ishell /DWINAPI_FAMILY=WINAPI_FAMILY_APP /D_WIN32_WINNT=0x0A00 /imsvc "$DEPS/stl/stl/inc" /imsvc "$VC/include" /imsvc "$I/ucrt" /imsvc "$I/shared" /imsvc "$I/um" /imsvc "$I/winrt" -Xclang -ivfsoverlay -Xclang build/vfs.yaml "/Fobuild/update/$(basename "$s" .cpp).obj" "$s" & done; for j in $(jobs -p); do wait "$j" || exit 1; done
+clang-cl --target=x86_64-pc-windows-msvc /nologo /c /O2 /Fobuild/update/wine_compat.obj tests/wine_compat.c
+lld-link /nologo /out:build/update/update_test.exe /machine:x64 /subsystem:console /nodefaultlib:oldnames.lib /nodefaultlib:uuid.lib /nodefaultlib:kernel32.lib "/libpath:$VC/lib/x64" "/libpath:$L/ucrt/x64" "/libpath:$L/um/x64" build/update/*.obj OneCore.Lib bcrypt.lib WS2_32.Lib || exit 1
+/usr/lib/wine/wineserver64 -p60 2>/dev/null; PORTS=(18123 18124); for k in small real; do "$DEPS/venv/bin/python" -u tests/update.py build/update/update_test.exe "$1" "$2" "$3-$k" $k ${PORTS[0]} & PORTS=("${PORTS[@]:1}"); done; wait

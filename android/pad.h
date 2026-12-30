@@ -14,6 +14,7 @@ class PadScreen {
 public:
     enum { Open, Finished, Skipped }; enum { W = 1280, H = 720 };
     PadScreen(); int feed(const rx_input& real, const rx_seen& android, double seconds); // once a frame, after set_input
+    int leave();                                // as if skipped: everything as it was before
     const std::vector<unsigned char>& draw();   // RGBA
     bool save_now = false;                      // set when the player confirms; the app saves and clears it
 private:
