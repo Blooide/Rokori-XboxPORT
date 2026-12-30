@@ -8,7 +8,7 @@ Rokori's real Android engine (app version 2.742.1059) inside that. It is not mad
 | Console | State |
 |---|---|
 | Xbox Series X | Tested, 1.0.6 included. Games ran at 57 to 60 FPS nearly all the time (measured with 1.0.5) |
-| Xbox Series S | Not tested. It may not work, or run slower |
+| Xbox Series S | Unknown / not tested |
 
 What was done for speed: drawing straight on DirectX 12 on a thread of its own, saved shaders, textures in a format the Xbox graphics chip reads directly, even frame pacing at 60 FPS, all processor cores the Xbox gives to a game, and quick memory handling when a game is left.
 
