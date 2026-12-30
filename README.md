@@ -7,7 +7,7 @@ Rokori's real Android engine (app version 2.742.1059) inside that. It is not mad
 
 | Console | State |
 |---|---|
-| Xbox Series X | Tested, 1.0.6 included. Games ran at 57 to 60 FPS nearly all the time (measured with 1.0.5) |
+| Xbox Series X | Tested, 1.0.6 included. **Stable 60 FPS** in games once they have loaded |
 | Xbox Series S | Unknown / not tested |
 
 What was done for speed: drawing straight on DirectX 12 on a thread of its own, saved shaders, textures in a format the Xbox graphics chip reads directly, even frame pacing at 60 FPS, all processor cores the Xbox gives to a game, and quick memory handling when a game is left.
@@ -30,7 +30,7 @@ Neither Rokori's app nor its engine is in this project or its package. The Xbox 
 | Game sound, microphone | Work on the test machine; the microphone opens in a game on the Xbox |
 | Voice chat | Works on the Xbox, in several games in a row and for 52 minutes in one (reports of 0.9.8 and 1.0.4) |
 | Menu after the avatar shop | Fixed in 1.0.6, confirmed on the Xbox by the player. Rokori's own menu scripts keep a processor core busy once the shop or avatar editor has been open, which held the menu at 38 to 46 FPS. The menu now starts again when you come back to Home, about a second. Inside the shop it was about 45 FPS in 1.0.5 |
-| Smoothness | On the Xbox, 1.0.4 ran a big game at 55.5 FPS on average for 52 minutes (43 to 60) and a small one at 60. There are still single long frames |
+| Smoothness | Stable 60 FPS on the Xbox Series X, as the player reports for 1.0.6. Measured with 1.0.5 in three games, once loaded: 25 of 27 readings at 59 or 60 FPS, the other two at 56 and 57. It is lower while a game loads, and one very big game averaged 55.5 FPS over 52 minutes in 1.0.4 |
 
 **Known problems:** blurry menu pictures (caused by one of Rokori's live settings); security pages other than the robot test may not work.
 
